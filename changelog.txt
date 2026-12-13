@@ -1,0 +1,6 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.1.0
+Date: 2026-12-13
+  Features:
+    - Initial release. Night is rendered no darker than a configurable fraction of daylight brightness.
+    - Visual only: does not change day length, solar power, or any other game mechanic.
