@@ -1,0 +1,8 @@
+{
+  "name": "darkless",
+  "version": "0.1.0",
+  "title": "Darkless",
+  "author": "Cody Lee",
+  "factorio_version": "2.0",
+  "description": "Configurable night darkness. Set how dark midnight gets, e.g. only as dark as dusk."
+}
