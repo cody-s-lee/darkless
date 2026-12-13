@@ -1,28 +1,43 @@
 -- Visual-only night lightening.
 --
--- Vanilla night darkness is a color-LUT blend driven by surface.darkness. We never
--- touch daytime parameters or min_brightness (those have gameplay effects such as
--- solar power). Instead we write surface.brightness_visual_weights, which only
--- scales the rendered LUT by ((1 - w) + brightness * w). A negative w brightens
--- the night. A fixed w overshoots mid-dusk (the fade and the lift multiply into a
--- hump), so w is recomputed from the current darkness to hold a brightness floor.
+-- Vanilla night darkness is a color-LUT blend. We never touch daytime parameters
+-- or min_brightness (those have gameplay effects such as solar power). Instead we
+-- write surface.brightness_visual_weights, which only scales the rendered LUT by
+-- ((1 - w) + brightness * w), brightness being 1 - surface.darkness. A negative w
+-- brightens the night. The weight is recomputed every few ticks so that rendered
+-- brightness is max(vanilla, floor) instead of overshooting mid-dusk.
 
 local SETTING = "darkless-min-brightness"
--- Rendered brightness at full night relative to full day in vanilla (measured).
-local VANILLA_NIGHT = 0.264
+
+-- Measured on Nauvis (default daytime parameters): rendered brightness relative to
+-- full day at full night.
+local VANILLA_NIGHT = 0.288
+
+-- Measured visual night depth (0 = day look, 1 = full night look) by daytime.
+-- Ramps 0.20 -> 0.45 into night and 0.55 -> 0.80 out of it, a bit wider than the
+-- gameplay dusk/dawn parameters.
+local function visual_depth(t)
+  if t <= 0.2 or t >= 0.8 then return 0 end
+  if t < 0.45 then return (t - 0.2) / 0.25 end
+  if t <= 0.55 then return 1 end
+  return (0.8 - t) / 0.25
+end
+
+local function is_default_cycle(surface)
+  local p = surface.daytime_parameters
+  return surface.ticks_per_day > 0 and not surface.always_day
+    and math.abs(p.dusk - 0.25) < 0.001 and math.abs(p.evening - 0.45) < 0.001
+    and math.abs(p.morning - 0.55) < 0.001 and math.abs(p.dawn - 0.75) < 0.001
+end
 
 local function update(surface)
-  local floor = settings.global[SETTING].value
-  -- surface.darkness is capped at (1 - min_brightness), but the rendered night
-  -- depth ignores min_brightness, so recover the raw 0..1 night depth.
-  local darkness = surface.darkness
-  local span = 1 - surface.min_brightness
   local w = 0
-  if darkness > 0.001 and span > 0.001 then
-    local depth = darkness / span
-    local r = 1 - (1 - VANILLA_NIGHT) * depth -- vanilla rendered brightness ratio
+  local darkness = surface.darkness
+  -- Only surfaces with the default Nauvis cycle are calibrated; leave others alone.
+  if darkness > 0.02 and is_default_cycle(surface) then
+    local r = 1 - (1 - VANILLA_NIGHT) * visual_depth(surface.daytime)
+    local floor = settings.global[SETTING].value
     if floor > r then
-      -- LUT multiplier is 1 - w * (1 - brightness) with brightness = 1 - darkness
       w = (1 - floor / r) / darkness
     end
   end
@@ -45,13 +60,16 @@ end)
 
 -- Debug: /darkless-sweep [prefix]  -> screenshots across dusk..midnight in
 -- script-output/darkless/<prefix>_<daytime>.png, using the real update logic.
-local N, START, STEP = 25, 0.2, 0.0125
+local N = 25
 
-commands.add_command("darkless-sweep", "[prefix] screenshot sweep of dusk to midnight", function(cmd)
+commands.add_command("darkless-sweep", "[prefix] [start] [step] screenshot sweep of dusk to midnight", function(cmd)
   local player = game.get_player(cmd.player_index)
   if not player then return end
+  local args = {}
+  for a in (cmd.parameter or ""):gmatch("%S+") do args[#args + 1] = a end
   storage.sweep = {
-    prefix = (cmd.parameter and cmd.parameter ~= "") and cmd.parameter or "sweep",
+    prefix = args[1] or "sweep",
+    start = tonumber(args[2]) or 0.2, step = tonumber(args[3]) or 0.0125,
     surface = player.surface.index, position = player.position,
     player = player.index, i = 0, phase = "set",
     orig_daytime = player.surface.daytime, orig_freeze = player.surface.freeze_daytime,
@@ -69,7 +87,7 @@ script.on_event(defines.events.on_tick, function()
     storage.sweep = nil
     return
   end
-  local d = START + s.i * STEP
+  local d = s.start + s.i * s.step
   if s.phase == "set" then
     surface.freeze_daytime = true
     surface.daytime = d
