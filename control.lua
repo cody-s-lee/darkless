@@ -13,13 +13,17 @@ local VANILLA_NIGHT = 0.264
 
 local function update(surface)
   local floor = settings.global[SETTING].value
-  local d = surface.darkness
+  -- surface.darkness is capped at (1 - min_brightness), but the rendered night
+  -- depth ignores min_brightness, so recover the raw 0..1 night depth.
+  local darkness = surface.darkness
+  local span = 1 - surface.min_brightness
   local w = 0
-  local dark_amount = d * (1 - surface.min_brightness) -- == 1 - brightness
-  if dark_amount > 0.001 then
-    local r = 1 - (1 - VANILLA_NIGHT) * d -- vanilla rendered brightness ratio
+  if darkness > 0.001 and span > 0.001 then
+    local depth = darkness / span
+    local r = 1 - (1 - VANILLA_NIGHT) * depth -- vanilla rendered brightness ratio
     if floor > r then
-      w = (1 - floor / r) / dark_amount
+      -- LUT multiplier is 1 - w * (1 - brightness) with brightness = 1 - darkness
+      w = (1 - floor / r) / darkness
     end
   end
   local cur = surface.brightness_visual_weights
@@ -72,6 +76,8 @@ script.on_event(defines.events.on_tick, function()
     s.phase = "shoot"
   else
     update(surface)
+    local wv = surface.brightness_visual_weights
+    helpers.write_file("darkless/" .. s.prefix .. "_log.txt", string.format("daytime=%.4f darkness=%.4f min_b=%.3f setting=%.2f weight=%.4f\n", surface.daytime, surface.darkness, surface.min_brightness, settings.global[SETTING].value, wv.r), true)
     game.take_screenshot{
       player = game.get_player(s.player), surface = surface, position = s.position,
       resolution = { 960, 540 }, zoom = 0.5, show_gui = false, show_entity_info = false,
