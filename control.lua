@@ -32,12 +32,6 @@ local function update_all()
   for _, surface in pairs(game.surfaces) do update(surface) end
 end
 
-local function reset_all()
-  for _, surface in pairs(game.surfaces) do
-    surface.brightness_visual_weights = { 0, 0, 0 }
-  end
-end
-
 script.on_init(update_all)
 script.on_configuration_changed(update_all)
 script.on_nth_tick(10, update_all)
